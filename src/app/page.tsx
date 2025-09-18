@@ -9,12 +9,18 @@ const BACKGROUND = "#F3F8F2"
 import { useState, useRef, useEffect } from 'react'
 import { Frame, KinematicRenderer } from 'kinematics-ts'
 
+// Dynamically import IK modules only on client side
+let KinematicChain: any = null
+let KinematicsSolver: any = null
+
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<KinematicRenderer | null>(null)
   const robotFramesRef = useRef<Frame[]>([])
   const targetFrameRef = useRef<Frame | null>(null)
+  const kinematicChainRef = useRef<any | null>(null)
   const [isClient, setIsClient] = useState(false)
+  const [ikReady, setIkReady] = useState(false)
   
   // Initialize with default values to avoid hydration mismatch
   const [joint1, setJoint1] = useState(50)
@@ -24,6 +30,26 @@ export default function Home() {
   const [joint5, setJoint5] = useState(50)
   const [joint6, setJoint6] = useState(50)
   const [joint7, setJoint7] = useState(50)
+
+  // Function to set up kinematic chain when both IK and robot frames are ready
+  const setupKinematicChain = () => {
+    if (KinematicChain && robotFramesRef.current && robotFramesRef.current.length === 7 && !kinematicChainRef.current) {
+      const toolEndFrame = robotFramesRef.current[6].static_translate(0, 0, 0.15)
+      console.log('🔧 Creating kinematic chain with tip frame:', toolEndFrame)
+      console.log('🔍 Checking frame hierarchy:')
+      let currentFrame = toolEndFrame
+      let level = 0
+      while (currentFrame && level < 10) {
+        console.log(`  Level ${level}: frame has dynamic=${currentFrame.dynamic}, parent=${!!currentFrame.parent}`)
+        currentFrame = currentFrame.parent
+        level++
+      }
+      kinematicChainRef.current = new KinematicChain(toolEndFrame)
+      console.log('🔗 Kinematic chain created:', kinematicChainRef.current)
+      console.log('📊 Kinematic chain has', kinematicChainRef.current.numJoints, 'joints')
+      console.log('🔍 Joint frames found:', kinematicChainRef.current.jointFrames)
+    }
+  }
 
   // Load values from localStorage after hydration
   useEffect(() => {
@@ -41,6 +67,30 @@ export default function Home() {
     setJoint5(getStoredValue('joint5', 50))
     setJoint6(getStoredValue('joint6', 50))
     setJoint7(getStoredValue('joint7', 50))
+    
+    // Try to load IK modules dynamically with new webpack config
+    const loadIK = async () => {
+      try {
+        const frameModule = await import('kinematics-ts/dist/frame')
+        const ikModule = await import('kinematics-ts/dist/ik')
+        KinematicChain = frameModule.KinematicChain
+        KinematicsSolver = ikModule.KinematicsSolver
+        
+        if (KinematicsSolver && KinematicChain) {
+          await KinematicsSolver.initialize()
+          setIkReady(true)
+          console.log('IK functionality loaded successfully')
+          
+          // Try to create kinematic chain if robot frames are already available
+          setupKinematicChain()
+        }
+      } catch (error) {
+        console.log('Failed to load IK functionality:', error)
+        setIkReady(false)
+      }
+    }
+    
+    loadIK()
     
     // Load target frame from localStorage after a brief delay to ensure refs are set
     setTimeout(() => {
@@ -105,11 +155,19 @@ export default function Home() {
     const joint7Frame = joint6Frame.static_translate(0, 0, 0.1).rotate_about_x(0, 'joint7', true)
 
     robotFramesRef.current = [joint1Frame, joint2Frame, joint3Frame, joint4Frame, joint5Frame, joint6Frame, joint7Frame]
+    console.log('🤖 Robot frames created:', robotFramesRef.current.length, 'frames')
+    
+    // Try to create kinematic chain if IK is already loaded
+    setupKinematicChain()
 
     // Initialize target frame at origin
     const targetFrame = renderer.frame()
     targetFrame.translation = { x: 0, y: 0, z: 0 }
     targetFrameRef.current = targetFrame
+
+    // Create kinematic chain from tool tip (will be set when IK loads)
+    const toolEndFrame = joint7Frame.static_translate(0, 0, 0.15)
+    // kinematicChainRef.current will be set when IK modules load
 
     // Helper function to create RGB axis visualization
     const createRGBAxis = (frame: Frame) => {
@@ -241,6 +299,65 @@ export default function Home() {
     render()
   }
 
+  const stepIK = async () => {
+    console.log('🤖 IK Step started')
+    console.log('ikReady:', ikReady)
+    console.log('kinematicChainRef.current:', kinematicChainRef.current)
+    console.log('targetFrameRef.current:', targetFrameRef.current)
+    console.log('KinematicsSolver:', KinematicsSolver)
+    
+    if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
+      console.log('❌ IK Step aborted - missing requirements')
+      return
+    }
+    
+    console.log('📐 Current joint values (slider):', [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
+    console.log('📐 Current joint values (radians):', [joint1, joint2, joint3, joint4, joint5, joint6, joint7].map(j => (j - 50) * Math.PI / 50))
+    
+    try {
+      // Calculate IK step
+      console.log('🧮 Calling KinematicsSolver.step...')
+      const deltaTheta = KinematicsSolver.step(
+        kinematicChainRef.current,
+        targetFrameRef.current,
+        0.1, // maxDeltaTheta
+        0.01 // damping
+      )
+      console.log('📊 Delta theta received:', deltaTheta)
+      
+      // Apply joint updates
+      const newJoints = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+      console.log('🔄 Applying delta to joints...')
+      
+      for (let i = 0; i < Math.min(deltaTheta.length, 7); i++) {
+        const currentAngle = (newJoints[i] - 50) * Math.PI / 50
+        const newAngle = currentAngle + deltaTheta[i]
+        const oldSliderValue = newJoints[i]
+        newJoints[i] = (newAngle * 50 / Math.PI) + 50
+        
+        // Clamp to slider range [0, 100]
+        newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+        
+        console.log(`Joint ${i+1}: ${oldSliderValue.toFixed(1)} → ${newJoints[i].toFixed(1)} (delta: ${deltaTheta[i].toFixed(4)} rad)`)
+      }
+      
+      console.log('📋 New joint values:', newJoints)
+      
+      // Update joint states
+      setJoint1(newJoints[0])
+      setJoint2(newJoints[1])
+      setJoint3(newJoints[2])
+      setJoint4(newJoints[3])
+      setJoint5(newJoints[4])
+      setJoint6(newJoints[5])
+      setJoint7(newJoints[6])
+      
+      console.log('✅ IK Step completed successfully')
+    } catch (error) {
+      console.error('❌ Error during IK step:', error)
+    }
+  }
+
   const render = () => {
     if (!canvasRef.current || !rendererRef.current) return;
 
@@ -313,16 +430,16 @@ export default function Home() {
 
     // Create shadows for all components with world coordinates
     for (const component of rendererRef.current.components[0]) {
-      if (component.worldPoints && component.worldPoints.length >= 2) {
+      if ((component as any).worldPoints && (component as any).worldPoints.length >= 2) {
         // Create shadow segment with world coordinates projected to ground and doubled Y
         shadowRenderer.bodySegment(
           { 
-            position: { x: component.worldPoints[0].x * 2, y: component.worldPoints[0].y, z: 0 }, 
-            radius: component.first_point?.radius || component.radius || 0.02
+            position: { x: (component as any).worldPoints[0].x * 2, y: (component as any).worldPoints[0].y, z: 0 }, 
+            radius: (component as any).first_point?.radius || (component as any).radius || 0.02
           },
           { 
-            position: { x: component.worldPoints[1].x * 2, y: component.worldPoints[1].y, z: 0 }, 
-            radius: component.second_point?.radius || component.radius || 0.02
+            position: { x: (component as any).worldPoints[1].x * 2, y: (component as any).worldPoints[1].y, z: 0 }, 
+            radius: (component as any).second_point?.radius || (component as any).radius || 0.02
           },
           shadowBaseFrame,
           SHADOW_COLOR,
@@ -416,6 +533,7 @@ export default function Home() {
         </div>
         
         <div className="controls-section">
+          <h3>Joint Control</h3>
           <form className="controls-form">
             <div className="input-group">
               <label>Joint 1 (Base)</label>
@@ -500,7 +618,12 @@ export default function Home() {
               />
               <span>{((joint7 - 50) * 180 / 50).toFixed(0)}°</span>
             </div>
+          </form>
+        </div>
 
+        <div className="ik-section">
+          <h3>Inverse Kinematics</h3>
+          <form className="controls-form">
             <div className="input-group">
               <button 
                 type="button"
@@ -509,6 +632,20 @@ export default function Home() {
               >
                 Set Target to Tool Tip
               </button>
+            </div>
+
+            <div className="input-group">
+              <button 
+                type="button"
+                className="step-button"
+                onClick={stepIK}
+                disabled={!ikReady}
+              >
+{ikReady ? 'IK Step' : 'IK Step (Loading...)'}
+              </button>
+              <small style={{ color: '#666', fontSize: '0.8rem', marginTop: '0.5rem' }}>
+                {ikReady ? 'Click to move robot toward target' : 'Loading IK solver...'}
+              </small>
             </div>
           </form>
         </div>
