@@ -1,8 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  experimental: {
-    transpilePackages: ['kinematics-ts']
-  }
+  transpilePackages: ['kinematics-ts']
 }
 
 module.exports = nextConfig
