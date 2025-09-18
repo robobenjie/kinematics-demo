@@ -81,7 +81,7 @@ export default function Home() {
     // Helper function to create robot links with joint circles
     const createRobotLink = (frame: Frame, nextJointFrame: Frame, length: number, radius: number, color: string, rotationAxis: 'x' | 'y' | 'z') => {
       // Main body segment
-      renderer.bodySegment(
+      const segment = renderer.bodySegment(
         { position: { x: 0, y: 0, z: 0 }, radius, use_for_sort: true},
         { position: { x: 0, y: 0, z: length }, radius },
         frame,
@@ -102,12 +102,14 @@ export default function Home() {
         circleFrame = endFrame.rotate_about_x(Math.PI/2)
       } else {
         // Z-axis rotation - z already points along z
-        return; // No need to create circles for z-axis rotation
+        return segment; // No need to create circles for z-axis rotation
       }
       
       // Position circles along the z-axis of the oriented frame
-      renderer.circle({ x: 0, y: 0, z: -radius * 0.8 }, radius * 0.8, circleFrame, '#fcb07e', 0)
-      renderer.circle({ x: 0, y: 0, z: radius * 0.8 }, radius * 0.8, circleFrame, '#fcb07e', 0)
+      renderer.circle({ x: 0, y: 0, z: -radius * 0.8 }, radius * 0.8, circleFrame, ROBOT_ACCENT, 0)
+      renderer.circle({ x: 0, y: 0, z: radius * 0.8 }, radius * 0.8, circleFrame, ROBOT_ACCENT, 0)
+      
+      return segment
     }
 
     // Create robot arm geometry
@@ -156,12 +158,7 @@ export default function Home() {
     ctx.fillStyle = '#f5f5f5'
     ctx.fillRect(0, 0, canvas.width, canvas.height)
 
-    // Translate to center and scale up 20x
-    ctx.save()
-    ctx.translate(canvas.width / 2, canvas.height * 3 / 4)
-    ctx.scale(20, 20)
-
-    // Update joint angles and render
+    // Update joint angles 
     const jointData = {
       joint1: (joint1 - 50) * Math.PI / 50,
       joint2: (joint2 - 50) * Math.PI / 50,
@@ -173,9 +170,43 @@ export default function Home() {
     }
 
     rendererRef.current.update(0, jointData)
-    rendererRef.current.draw(ctx)
+    rendererRef.current.calculate()
 
-    ctx.restore()
+    // Create shadow renderer
+    const shadowRenderer = new KinematicRenderer(1)
+    const shadowBaseFrame = shadowRenderer.frame()
+
+    // Create shadows for all components with world coordinates
+    for (const component of rendererRef.current.components[0]) {
+      if (component.worldPoints && component.worldPoints.length >= 2) {
+        // Create shadow segment with world coordinates projected to ground and doubled Y
+        shadowRenderer.bodySegment(
+          { 
+            position: { x: component.worldPoints[0].x * 2, y: component.worldPoints[0].y, z: 0 }, 
+            radius: component.first_point?.radius || component.radius || 0.02
+          },
+          { 
+            position: { x: component.worldPoints[1].x * 2, y: component.worldPoints[1].y, z: 0 }, 
+            radius: component.second_point?.radius || component.radius || 0.02
+          },
+          shadowBaseFrame,
+          SHADOW_COLOR,
+          0
+        )
+      }
+    }
+
+    // Render shadows first (with Y scaling of 0.5)
+    ctx.save() // robot
+    ctx.translate(canvas.width / 2, canvas.height * 3 / 4)
+    ctx.scale(20, 20) // Y scale is half to compress shadows
+    shadowRenderer.calculate()
+    ctx.save() // shadow
+    ctx.scale(1, 0.5)
+    shadowRenderer.draw(ctx)
+    ctx.restore() // shadow
+    rendererRef.current.draw(ctx)
+    ctx.restore() // robot
   }
 
   useEffect(() => {
