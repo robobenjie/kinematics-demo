@@ -1,5 +1,10 @@
 'use client'
 
+const SHADOW_COLOR = "#ebe9e9"
+const ROBOT_COLOR = "#3581b8"
+const ROBOT_ACCENT = "#fcb07e"
+
+
 import { useState, useRef, useEffect } from 'react'
 import { Frame, KinematicRenderer } from 'kinematics-ts'
 
@@ -107,32 +112,32 @@ export default function Home() {
 
     // Create robot arm geometry
     // Base
-    renderer.circle({ x: 0, y: 0, z: 0 }, 0.15, baseFrame, '#3581b8', 0)
+    renderer.circle({ x: 0, y: 0, z: 0 }, 0.15, baseFrame, ROBOT_COLOR, 0)
 
     // Link 1 (base to joint 2) - shoulder, shortened to 1/5 of original
-    createRobotLink(joint1Frame, joint2Frame, 0.06, 0.08, '#3581b8', 'y')
+    createRobotLink(joint1Frame, joint2Frame, 0.06, 0.08, ROBOT_COLOR, 'y')
 
     // Link 2 (joint 2 to joint 3)
-    createRobotLink(joint2Frame, joint3Frame, 0.4, 0.06, '#3581b8', 'y')
+    createRobotLink(joint2Frame, joint3Frame, 0.4, 0.06, ROBOT_COLOR, 'y')
 
     // Link 3 (joint 3 to joint 4)
-    createRobotLink(joint3Frame, joint4Frame, 0.3, 0.05, '#3581b8', 'z')
+    createRobotLink(joint3Frame, joint4Frame, 0.3, 0.05, ROBOT_COLOR, 'z')
 
     // Link 4 (joint 4 to joint 5)
-    createRobotLink(joint4Frame, joint5Frame, 0.2, 0.04, '#3581b8', 'y')
+    createRobotLink(joint4Frame, joint5Frame, 0.2, 0.04, ROBOT_COLOR, 'y')
 
     // Link 5 (joint 5 to joint 6)
-    createRobotLink(joint5Frame, joint6Frame, 0.15, 0.035, '#3581b8', 'z')
+    createRobotLink(joint5Frame, joint6Frame, 0.15, 0.035, ROBOT_COLOR, 'z')
 
     // Link 6 (joint 6 to joint 7)
-    createRobotLink(joint6Frame, joint7Frame, 0.1, 0.03, '#3581b8', 'x')
+    createRobotLink(joint6Frame, joint7Frame, 0.1, 0.03, ROBOT_COLOR, 'x')
 
     // Tool (end effector) - thin orange segment
     renderer.bodySegment(
-      { position: { x: 0, y: 0, z: 0 }, radius: 0.015 },
-      { position: { x: 0, y: 0, z: 0.08 }, radius: 0.015 },
+      { position: { x: 0, y: 0, z: 0.03 }, radius: 0.015},
+      { position: { x: 0, y: 0, z: 0.15 }, radius: 0.015, use_for_sort: true},
       joint7Frame,
-      '#fcb07e',
+      ROBOT_ACCENT,
       0
     )
 
