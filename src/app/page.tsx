@@ -3,6 +3,7 @@
 const SHADOW_COLOR = "#ebe9e9"
 const ROBOT_COLOR = "#3581b8"
 const ROBOT_ACCENT = "#fcb07e"
+const BACKGROUND = "#F3F8F2"
 
 
 import { useState, useRef, useEffect } from 'react'
@@ -12,32 +13,59 @@ export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const rendererRef = useRef<KinematicRenderer | null>(null)
   const robotFramesRef = useRef<Frame[]>([])
+  const targetFrameRef = useRef<Frame | null>(null)
+  const [isClient, setIsClient] = useState(false)
   
-  // Load initial values from localStorage or use defaults
-  const getStoredValue = (key: string, defaultValue: number) => {
-    if (typeof window !== 'undefined') {
+  // Initialize with default values to avoid hydration mismatch
+  const [joint1, setJoint1] = useState(50)
+  const [joint2, setJoint2] = useState(50)
+  const [joint3, setJoint3] = useState(50)
+  const [joint4, setJoint4] = useState(50)
+  const [joint5, setJoint5] = useState(50)
+  const [joint6, setJoint6] = useState(50)
+  const [joint7, setJoint7] = useState(50)
+
+  // Load values from localStorage after hydration
+  useEffect(() => {
+    setIsClient(true)
+    
+    const getStoredValue = (key: string, defaultValue: number) => {
       const stored = localStorage.getItem(key)
       return stored ? Number(stored) : defaultValue
     }
-    return defaultValue
-  }
-  
-  const [joint1, setJoint1] = useState(() => getStoredValue('joint1', 50))
-  const [joint2, setJoint2] = useState(() => getStoredValue('joint2', 50))
-  const [joint3, setJoint3] = useState(() => getStoredValue('joint3', 50))
-  const [joint4, setJoint4] = useState(() => getStoredValue('joint4', 50))
-  const [joint5, setJoint5] = useState(() => getStoredValue('joint5', 50))
-  const [joint6, setJoint6] = useState(() => getStoredValue('joint6', 50))
-  const [joint7, setJoint7] = useState(() => getStoredValue('joint7', 50))
+    
+    setJoint1(getStoredValue('joint1', 50))
+    setJoint2(getStoredValue('joint2', 50))
+    setJoint3(getStoredValue('joint3', 50))
+    setJoint4(getStoredValue('joint4', 50))
+    setJoint5(getStoredValue('joint5', 50))
+    setJoint6(getStoredValue('joint6', 50))
+    setJoint7(getStoredValue('joint7', 50))
+    
+    // Load target frame from localStorage after a brief delay to ensure refs are set
+    setTimeout(() => {
+      const storedTarget = localStorage.getItem('targetFrame')
+      if (storedTarget && targetFrameRef.current) {
+        try {
+          const targetData = JSON.parse(storedTarget)
+          targetFrameRef.current.translation = targetData.translation
+          targetFrameRef.current.rotationMatrix = targetData.rotationMatrix
+          render() // Re-render to show loaded target
+        } catch (e) {
+          console.log('Failed to parse stored target frame:', e)
+        }
+      }
+    }, 100)
+  }, [])
 
-  // Save to localStorage whenever values change
-  useEffect(() => { localStorage.setItem('joint1', joint1.toString()) }, [joint1])
-  useEffect(() => { localStorage.setItem('joint2', joint2.toString()) }, [joint2])
-  useEffect(() => { localStorage.setItem('joint3', joint3.toString()) }, [joint3])
-  useEffect(() => { localStorage.setItem('joint4', joint4.toString()) }, [joint4])
-  useEffect(() => { localStorage.setItem('joint5', joint5.toString()) }, [joint5])
-  useEffect(() => { localStorage.setItem('joint6', joint6.toString()) }, [joint6])
-  useEffect(() => { localStorage.setItem('joint7', joint7.toString()) }, [joint7])
+  // Save to localStorage whenever values change (only on client)
+  useEffect(() => { if (isClient) localStorage.setItem('joint1', joint1.toString()) }, [joint1, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint2', joint2.toString()) }, [joint2, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint3', joint3.toString()) }, [joint3, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint4', joint4.toString()) }, [joint4, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint5', joint5.toString()) }, [joint5, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint6', joint6.toString()) }, [joint6, isClient])
+  useEffect(() => { if (isClient) localStorage.setItem('joint7', joint7.toString()) }, [joint7, isClient])
 
   useEffect(() => {
     if (!canvasRef.current) return
@@ -77,6 +105,44 @@ export default function Home() {
     const joint7Frame = joint6Frame.static_translate(0, 0, 0.1).rotate_about_x(0, 'joint7', true)
 
     robotFramesRef.current = [joint1Frame, joint2Frame, joint3Frame, joint4Frame, joint5Frame, joint6Frame, joint7Frame]
+
+    // Initialize target frame at origin
+    const targetFrame = renderer.frame()
+    targetFrame.translation = { x: 0, y: 0, z: 0 }
+    targetFrameRef.current = targetFrame
+
+    // Helper function to create RGB axis visualization
+    const createRGBAxis = (frame: Frame) => {
+      const axisLength = 0.1 // 10cm
+      const axisRadius = 0.01 // 1cm
+      
+      // X axis (Red)
+      renderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: axisLength, y: 0, z: 0 }],
+        frame,
+        '#ff0000',
+        axisRadius,
+        0
+      )
+      
+      // Y axis (Green) 
+      renderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: 0, y: axisLength, z: 0 }],
+        frame,
+        '#00ff00', 
+        axisRadius,
+        0
+      )
+      
+      // Z axis (Blue)
+      renderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: axisLength }],
+        frame,
+        '#0000ff',
+        axisRadius,
+        0
+      )
+    }
 
     // Helper function to create robot links with joint circles
     const createRobotLink = (frame: Frame, nextJointFrame: Frame, length: number, radius: number, color: string, rotationAxis: 'x' | 'y' | 'z') => {
@@ -147,16 +213,44 @@ export default function Home() {
     render()
   }, [])
 
-  const render = () => {
-    if (!canvasRef.current || !rendererRef.current) return
+  const setTargetToToolTip = () => {
+    if (!rendererRef.current || !targetFrameRef.current) return
+    
+    // Get the tool tip frame (joint7Frame with tool offset)
+    const toolTipFrame = robotFramesRef.current[6] // joint7Frame
+    const toolEndFrame = toolTipFrame.static_translate(0, 0, 0.15) // Tool length offset
+    
+    // Get transform from tool tip to world
+    const toolTipTransform = toolEndFrame.getTransformTo(null)
+    
+    // Create new target frame from this transform
+    const newTargetFrame = Frame.fromTransform(toolTipTransform)
+    targetFrameRef.current.translation = newTargetFrame.translation
+    targetFrameRef.current.rotationMatrix = newTargetFrame.rotationMatrix
+    
+    // Save target frame to localStorage
+    if (isClient) {
+      const targetData = {
+        translation: targetFrameRef.current.translation,
+        rotationMatrix: targetFrameRef.current.rotationMatrix
+      }
+      localStorage.setItem('targetFrame', JSON.stringify(targetData))
+    }
+    
+    // Force re-render
+    render()
+  }
 
-    const canvas = canvasRef.current
-    const ctx = canvas.getContext('2d')
-    if (!ctx) return
+  const render = () => {
+    if (!canvasRef.current || !rendererRef.current) return;
+
+    const canvas = canvasRef.current;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
 
     // Clear canvas
-    ctx.fillStyle = '#f5f5f5'
-    ctx.fillRect(0, 0, canvas.width, canvas.height)
+    ctx.fillStyle = BACKGROUND;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     // Update joint angles 
     const jointData = {
@@ -167,10 +261,51 @@ export default function Home() {
       joint5: (joint5 - 50) * Math.PI / 50,
       joint6: (joint6 - 50) * Math.PI / 50,
       joint7: (joint7 - 50) * Math.PI / 50
-    }
+    };
 
-    rendererRef.current.update(0, jointData)
-    rendererRef.current.calculate()
+    rendererRef.current.update(0, jointData);
+    rendererRef.current.calculate();
+
+    // Create target renderer for RGB axis
+    const targetRenderer = new KinematicRenderer(1);
+    const targetBaseFrame = targetRenderer.frame();
+    
+    // Create RGB axis for target
+    if (targetFrameRef.current) {
+      const axisLength = 0.1; // 10cm
+      const axisRadius = 0.01; // 1cm
+      
+      // Create a frame with the target's transform
+      const targetTransform = targetFrameRef.current.getTransformTo(null);
+      const displayFrame = Frame.fromTransform(targetTransform, targetBaseFrame);
+      
+      // X axis (Red)
+      targetRenderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: axisLength, y: 0, z: 0 }],
+        displayFrame,
+        '#ff0000',
+        axisRadius,
+        0
+      )
+      
+      // Y axis (Green) 
+      targetRenderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: 0, y: axisLength, z: 0 }],
+        displayFrame,
+        '#00ff00', 
+        axisRadius,
+        0
+      )
+      
+      // Z axis (Blue)
+      targetRenderer.lineSegment(
+        [{ x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: axisLength }],
+        displayFrame,
+        '#0000ff',
+        axisRadius,
+        0
+      )
+    }
 
     // Create shadow renderer
     const shadowRenderer = new KinematicRenderer(1)
@@ -196,6 +331,52 @@ export default function Home() {
       }
     }
 
+    // Create shadows for target frame axes
+    if (targetFrameRef.current) {
+      const targetTransform = targetFrameRef.current.getTransformTo(null)
+      const axisLength = 0.1
+      const axisRadius = 0.01
+      
+      // X axis shadow
+      const xEnd = targetFrameRef.current.toWorld({ x: axisLength, y: 0, z: 0 })
+      shadowRenderer.lineSegment(
+        [
+          { x: targetTransform.translation.x * 2, y: targetTransform.translation.y, z: 0 },
+          { x: xEnd.x * 2, y: xEnd.y, z: 0 }
+        ],
+        shadowBaseFrame,
+        SHADOW_COLOR,
+        axisRadius,
+        0
+      )
+      
+      // Y axis shadow
+      const yEnd = targetFrameRef.current.toWorld({ x: 0, y: axisLength, z: 0 })
+      shadowRenderer.lineSegment(
+        [
+          { x: targetTransform.translation.x * 2, y: targetTransform.translation.y, z: 0 },
+          { x: yEnd.x * 2, y: yEnd.y, z: 0 }
+        ],
+        shadowBaseFrame,
+        SHADOW_COLOR,
+        axisRadius,
+        0
+      )
+      
+      // Z axis shadow
+      const zEnd = targetFrameRef.current.toWorld({ x: 0, y: 0, z: axisLength })
+      shadowRenderer.lineSegment(
+        [
+          { x: targetTransform.translation.x * 2, y: targetTransform.translation.y, z: 0 },
+          { x: zEnd.x * 2, y: zEnd.y, z: 0 }
+        ],
+        shadowBaseFrame,
+        SHADOW_COLOR,
+        axisRadius,
+        0
+      )
+    }
+
     // Render shadows first (with Y scaling of 0.5)
     ctx.save() // robot
     ctx.translate(canvas.width / 2, canvas.height * 3 / 4)
@@ -205,7 +386,14 @@ export default function Home() {
     ctx.scale(1, 0.5)
     shadowRenderer.draw(ctx)
     ctx.restore() // shadow
+    
+    // Render robot
     rendererRef.current.draw(ctx)
+    
+    // Render target RGB axis
+    targetRenderer.calculate()
+    targetRenderer.draw(ctx)
+    
     ctx.restore() // robot
   }
 
@@ -311,6 +499,16 @@ export default function Home() {
                 onChange={(e) => setJoint7(Number(e.target.value))}
               />
               <span>{((joint7 - 50) * 180 / 50).toFixed(0)}°</span>
+            </div>
+
+            <div className="input-group">
+              <button 
+                type="button"
+                className="target-button"
+                onClick={setTargetToToolTip}
+              >
+                Set Target to Tool Tip
+              </button>
             </div>
           </form>
         </div>

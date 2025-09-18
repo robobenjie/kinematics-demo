@@ -111,3 +111,20 @@ body {
   border-radius: 4px;
   border: 1px solid #dee2e6;
 }
+
+.target-button {
+  width: 100%;
+  padding: 0.75rem 1rem;
+  background: #28a745;
+  color: white;
+  border: none;
+  border-radius: 4px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.2s;
+}
+
+.target-button:hover {
+  background: #218838;
+}
