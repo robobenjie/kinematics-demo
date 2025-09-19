@@ -35,19 +35,7 @@ export default function Home() {
   const setupKinematicChain = () => {
     if (KinematicChain && robotFramesRef.current && robotFramesRef.current.length === 7 && !kinematicChainRef.current) {
       const toolEndFrame = robotFramesRef.current[6].static_translate(0, 0, 0.15)
-      console.log('🔧 Creating kinematic chain with tip frame:', toolEndFrame)
-      console.log('🔍 Checking frame hierarchy:')
-      let currentFrame = toolEndFrame
-      let level = 0
-      while (currentFrame && level < 10) {
-        console.log(`  Level ${level}: frame has dynamic=${currentFrame.dynamic}, parent=${!!currentFrame.parent}`)
-        currentFrame = currentFrame.parent
-        level++
-      }
       kinematicChainRef.current = new KinematicChain(toolEndFrame)
-      console.log('🔗 Kinematic chain created:', kinematicChainRef.current)
-      console.log('📊 Kinematic chain has', kinematicChainRef.current.numJoints, 'joints')
-      console.log('🔍 Joint frames found:', kinematicChainRef.current.jointFrames)
     }
   }
 
@@ -79,7 +67,6 @@ export default function Home() {
         if (KinematicsSolver && KinematicChain) {
           await KinematicsSolver.initialize()
           setIkReady(true)
-          console.log('IK functionality loaded successfully')
           
           // Try to create kinematic chain if robot frames are already available
           setupKinematicChain()
@@ -155,7 +142,6 @@ export default function Home() {
     const joint7Frame = joint6Frame.static_translate(0, 0, 0.1).rotate_about_x(0, 'joint7', true)
 
     robotFramesRef.current = [joint1Frame, joint2Frame, joint3Frame, joint4Frame, joint5Frame, joint6Frame, joint7Frame]
-    console.log('🤖 Robot frames created:', robotFramesRef.current.length, 'frames')
     
     // Try to create kinematic chain if IK is already loaded
     setupKinematicChain()
@@ -300,48 +286,30 @@ export default function Home() {
   }
 
   const stepIK = async () => {
-    console.log('🤖 IK Step started')
-    console.log('ikReady:', ikReady)
-    console.log('kinematicChainRef.current:', kinematicChainRef.current)
-    console.log('targetFrameRef.current:', targetFrameRef.current)
-    console.log('KinematicsSolver:', KinematicsSolver)
-    
     if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
-      console.log('❌ IK Step aborted - missing requirements')
       return
     }
     
-    console.log('📐 Current joint values (slider):', [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
-    console.log('📐 Current joint values (radians):', [joint1, joint2, joint3, joint4, joint5, joint6, joint7].map(j => (j - 50) * Math.PI / 50))
-    
     try {
       // Calculate IK step
-      console.log('🧮 Calling KinematicsSolver.step...')
       const deltaTheta = KinematicsSolver.step(
         kinematicChainRef.current,
         targetFrameRef.current,
         0.1, // maxDeltaTheta
         0.01 // damping
       )
-      console.log('📊 Delta theta received:', deltaTheta)
       
       // Apply joint updates
       const newJoints = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
-      console.log('🔄 Applying delta to joints...')
       
       for (let i = 0; i < Math.min(deltaTheta.length, 7); i++) {
         const currentAngle = (newJoints[i] - 50) * Math.PI / 50
         const newAngle = currentAngle + deltaTheta[i]
-        const oldSliderValue = newJoints[i]
         newJoints[i] = (newAngle * 50 / Math.PI) + 50
         
         // Clamp to slider range [0, 100]
         newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
-        
-        console.log(`Joint ${i+1}: ${oldSliderValue.toFixed(1)} → ${newJoints[i].toFixed(1)} (delta: ${deltaTheta[i].toFixed(4)} rad)`)
       }
-      
-      console.log('📋 New joint values:', newJoints)
       
       // Update joint states
       setJoint1(newJoints[0])
@@ -351,10 +319,8 @@ export default function Home() {
       setJoint5(newJoints[4])
       setJoint6(newJoints[5])
       setJoint7(newJoints[6])
-      
-      console.log('✅ IK Step completed successfully')
     } catch (error) {
-      console.error('❌ Error during IK step:', error)
+      console.error('Error during IK step:', error)
     }
   }
 
