@@ -428,19 +428,29 @@ export default function Home() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    // Simple canvas setup without DPR for now
-    canvas.width = 400;
-    canvas.height = 400;
+    // Handle device pixel ratio for crisp rendering
+    const dpr = window.devicePixelRatio || 1;
+    
+    // Set canvas buffer size (scaled by DPR)
+    canvas.width = 400 * dpr;
+    canvas.height = 400 * dpr;
+    
+    // Set CSS size (visual size unchanged)
+    canvas.style.width = '400px';
+    canvas.style.height = '400px';
+    
+    // Apply DPR scaling first (this only affects resolution, not coordinates)
+    ctx.scale(dpr, dpr);
 
-    // Clear canvas
+    // Clear canvas (use logical dimensions)
     ctx.fillStyle = BACKGROUND;
     ctx.fillRect(0, 0, 400, 400);
 
-
     // Translate to center X, 3/4 Y and apply scaling for robot visibility
+    // These coordinates remain exactly the same as before
     ctx.save() // robot transform
-    ctx.translate(200, 300) // Center X, 3/4 down Y (3/4 of 400 = 300)
-    ctx.scale(20, 20) // Scale up the robot for visibility
+    ctx.translate(200, 300) // Center X, 3/4 down Y (same logical position)
+    ctx.scale(20, 20) // Scale up the robot for visibility (same scale)
 
     // Update joint angles 
     const jointData = {
