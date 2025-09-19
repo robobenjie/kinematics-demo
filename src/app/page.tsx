@@ -587,11 +587,15 @@ export default function Home() {
     // Render robot
     rendererRef.current.draw(ctx)
     
-    // Render target RGB axis
+    ctx.restore() // Restore robot transform
+    
+    // Render target RGB axis (outside robot transform so it uses world coordinates)
+    ctx.save() // target transform
+    ctx.translate(200, 300) // Same position as robot base
+    ctx.scale(20, 20) // Same scale as robot
     targetRenderer.calculate()
     targetRenderer.draw(ctx)
-    
-    ctx.restore() // Restore robot transform
+    ctx.restore() // target transform
   }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
 
   // Update currentJointsRef whenever joint values change
