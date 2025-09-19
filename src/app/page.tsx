@@ -296,11 +296,11 @@ export default function Home() {
       clientY = e.clientY
     }
     
-    // Apply 90° clockwise rotation: UI top->robot +Y, UI right->robot +X
+    // Apply 90° clockwise rotation: UI top->robot +Y, UI left->robot +X (swapped left/right)
     const uiX = ((clientX - rect.left) / rect.width - 0.5) * 2 * WORKSPACE_BOUNDS
     const uiY = ((clientY - rect.top) / rect.height - 0.5) * 2 * WORKSPACE_BOUNDS
     const x = uiY  // UI vertical -> robot X
-    const y = -uiX // UI horizontal -> robot -Y
+    const y = uiX  // UI horizontal -> robot +Y (swapped from -uiX to +uiX)
     const currentZ = targetFrameRef.current?.translation.z || 0
     setTargetPosition(x, y, currentZ)
   }
@@ -310,11 +310,11 @@ export default function Home() {
     if (!xyArea) return
     
     const rect = xyArea.getBoundingClientRect()
-    // Apply 90° clockwise rotation: UI top->robot +Y, UI right->robot +X
+    // Apply 90° clockwise rotation: UI top->robot +Y, UI left->robot +X (swapped left/right)
     const uiX = ((e.clientX - rect.left) / rect.width - 0.5) * 2 * WORKSPACE_BOUNDS
     const uiY = ((e.clientY - rect.top) / rect.height - 0.5) * 2 * WORKSPACE_BOUNDS
     const x = uiY  // UI vertical -> robot X
-    const y = -uiX // UI horizontal -> robot -Y
+    const y = uiX  // UI horizontal -> robot +Y (swapped from -uiX to +uiX)
     const currentZ = targetFrameRef.current?.translation.z || 0
     setTargetPosition(x, y, currentZ)
   }, [setTargetPosition])
@@ -618,7 +618,7 @@ export default function Home() {
         setJoint6(newJoints[5])
         setJoint7(newJoints[6])
         currentJointsRef.current = newJoints
-      }, 100) // 10Hz = 100ms interval
+      }, 33) // 30Hz ≈ 33ms interval
     } else {
       if (autoStepIntervalRef.current) {
         clearInterval(autoStepIntervalRef.current)
@@ -763,7 +763,7 @@ export default function Home() {
                 <span className="toggle-slider"></span>
               </label>
               <small style={{ color: '#666', fontSize: '0.8rem' }}>
-                {autoStep ? 'Running at 10Hz' : 'Manual control'}
+                {autoStep ? 'Running at 30Hz' : 'Manual control'}
               </small>
             </div>
 
@@ -802,8 +802,8 @@ export default function Home() {
                     <div 
                       className="target-indicator"
                       style={{
-                        // Inverse transformation: robot X->UI vertical, robot Y->UI -horizontal
-                        left: `${((-targetFrameRef.current?.translation.y || 0) / WORKSPACE_BOUNDS + 1) * 50}%`,
+                        // Inverse transformation: robot X->UI vertical, robot Y->UI horizontal (swapped left/right)
+                        left: `${((targetFrameRef.current?.translation.y || 0) / WORKSPACE_BOUNDS + 1) * 50}%`,
                         top: `${((targetFrameRef.current?.translation.x || 0) / WORKSPACE_BOUNDS + 1) * 50}%`
                       }}
                     ></div>
