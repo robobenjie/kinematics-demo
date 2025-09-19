@@ -4,9 +4,10 @@ const SHADOW_COLOR = "#ebe9e9"
 const ROBOT_COLOR = "#3581b8"
 const ROBOT_ACCENT = "#fcb07e"
 const BACKGROUND = "#F3F8F2"
+const WORKSPACE_BOUNDS = 1.0 // ±1m workspace
 
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useCallback } from 'react'
 import { Frame, KinematicRenderer } from 'kinematics-ts'
 
 // Dynamically import IK modules only on client side
@@ -21,6 +22,11 @@ export default function Home() {
   const kinematicChainRef = useRef<any | null>(null)
   const [isClient, setIsClient] = useState(false)
   const [ikReady, setIkReady] = useState(false)
+  const [autoStep, setAutoStep] = useState(false)
+  const autoStepIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const [isDragging, setIsDragging] = useState(false)
+  const [, forceUpdate] = useState({})
+  const currentJointsRef = useRef([50, 50, 50, 50, 50, 50, 50])
   
   // Initialize with default values to avoid hydration mismatch
   const [joint1, setJoint1] = useState(50)
@@ -257,6 +263,89 @@ export default function Home() {
     render()
   }, [])
 
+  const setTargetPosition = useCallback((x: number, y: number, z: number) => {
+    console.log("setTargetPosition: ", x, y, z);
+    if (!targetFrameRef.current) return
+    
+    targetFrameRef.current.translation = { x, y, z }
+    
+    // Save target frame to localStorage
+    if (isClient) {
+      const targetData = {
+        translation: targetFrameRef.current.translation,
+        rotationMatrix: targetFrameRef.current.rotationMatrix
+      }
+      localStorage.setItem('targetFrame', JSON.stringify(targetData))
+    }
+    
+    // Force re-render
+    forceUpdate({})
+  }, [isClient, forceUpdate])
+
+  const handleXYInput = (e: React.MouseEvent | React.TouchEvent) => {
+    e.preventDefault()
+    const rect = e.currentTarget.getBoundingClientRect()
+    
+    let clientX, clientY
+    if ('touches' in e) {
+      if (e.touches.length === 0) return
+      clientX = e.touches[0].clientX
+      clientY = e.touches[0].clientY
+    } else {
+      clientX = e.clientX
+      clientY = e.clientY
+    }
+    
+    // Apply 90° clockwise rotation: UI top->robot +Y, UI right->robot +X
+    const uiX = ((clientX - rect.left) / rect.width - 0.5) * 2 * WORKSPACE_BOUNDS
+    const uiY = ((clientY - rect.top) / rect.height - 0.5) * 2 * WORKSPACE_BOUNDS
+    const x = uiY  // UI vertical -> robot X
+    const y = -uiX // UI horizontal -> robot -Y
+    const currentZ = targetFrameRef.current?.translation.z || 0
+    setTargetPosition(x, y, currentZ)
+  }
+
+  const handleMouseMove = useCallback((e: MouseEvent) => {
+    const xyArea = document.querySelector('.xy-input-area') as HTMLElement
+    if (!xyArea) return
+    
+    const rect = xyArea.getBoundingClientRect()
+    // Apply 90° clockwise rotation: UI top->robot +Y, UI right->robot +X
+    const uiX = ((e.clientX - rect.left) / rect.width - 0.5) * 2 * WORKSPACE_BOUNDS
+    const uiY = ((e.clientY - rect.top) / rect.height - 0.5) * 2 * WORKSPACE_BOUNDS
+    const x = uiY  // UI vertical -> robot X
+    const y = -uiX // UI horizontal -> robot -Y
+    const currentZ = targetFrameRef.current?.translation.z || 0
+    setTargetPosition(x, y, currentZ)
+  }, [setTargetPosition])
+
+  const handleMouseUp = useCallback(() => {
+    setIsDragging(false)
+    document.removeEventListener('mousemove', handleMouseMove)
+    document.removeEventListener('mouseup', handleMouseUp)
+  }, [handleMouseMove])
+
+  const handleMouseDown = (e: React.MouseEvent) => {
+    setIsDragging(true)
+    handleXYInput(e)
+    document.addEventListener('mousemove', handleMouseMove)
+    document.addEventListener('mouseup', handleMouseUp)
+  }
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    setIsDragging(true)
+    handleXYInput(e)
+  }
+
+  const handleTouchMove = (e: React.TouchEvent) => {
+    if (!isDragging) return
+    handleXYInput(e)
+  }
+
+  const handleTouchEnd = () => {
+    setIsDragging(false)
+  }
+
   const setTargetToToolTip = () => {
     if (!rendererRef.current || !targetFrameRef.current) return
     
@@ -285,9 +374,9 @@ export default function Home() {
     render()
   }
 
-  const stepIK = async () => {
+  const stepIKWithCurrentJoints = useCallback(async (currentJoints: number[]) => {
     if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
-      return
+      return currentJoints
     }
     
     try {
@@ -300,7 +389,7 @@ export default function Home() {
       )
       
       // Apply joint updates
-      const newJoints = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+      const newJoints = [...currentJoints]
       
       for (let i = 0; i < Math.min(deltaTheta.length, 7); i++) {
         const currentAngle = (newJoints[i] - 50) * Math.PI / 50
@@ -311,29 +400,47 @@ export default function Home() {
         newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
       }
       
-      // Update joint states
-      setJoint1(newJoints[0])
-      setJoint2(newJoints[1])
-      setJoint3(newJoints[2])
-      setJoint4(newJoints[3])
-      setJoint5(newJoints[4])
-      setJoint6(newJoints[5])
-      setJoint7(newJoints[6])
+      return newJoints
     } catch (error) {
       console.error('Error during IK step:', error)
+      return currentJoints
     }
+  }, [ikReady, KinematicsSolver])
+
+  const stepIK = async () => {
+    const currentJoints = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+    const newJoints = await stepIKWithCurrentJoints(currentJoints)
+    
+    // Update joint states
+    setJoint1(newJoints[0])
+    setJoint2(newJoints[1])
+    setJoint3(newJoints[2])
+    setJoint4(newJoints[3])
+    setJoint5(newJoints[4])
+    setJoint6(newJoints[5])
+    setJoint7(newJoints[6])
   }
 
-  const render = () => {
+  const render = useCallback(() => {
     if (!canvasRef.current || !rendererRef.current) return;
 
     const canvas = canvasRef.current;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    // Simple canvas setup without DPR for now
+    canvas.width = 400;
+    canvas.height = 400;
+
     // Clear canvas
     ctx.fillStyle = BACKGROUND;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.fillRect(0, 0, 400, 400);
+
+
+    // Translate to center X, 3/4 Y and apply scaling for robot visibility
+    ctx.save() // robot transform
+    ctx.translate(200, 300) // Center X, 3/4 down Y (3/4 of 400 = 300)
+    ctx.scale(20, 20) // Scale up the robot for visibility
 
     // Update joint angles 
     const jointData = {
@@ -460,10 +567,7 @@ export default function Home() {
       )
     }
 
-    // Render shadows first (with Y scaling of 0.5)
-    ctx.save() // robot
-    ctx.translate(canvas.width / 2, canvas.height * 3 / 4)
-    ctx.scale(20, 20) // Y scale is half to compress shadows
+    // Render shadows first (nested inside robot transform)
     shadowRenderer.calculate()
     ctx.save() // shadow
     ctx.scale(1, 0.5)
@@ -477,12 +581,55 @@ export default function Home() {
     targetRenderer.calculate()
     targetRenderer.draw(ctx)
     
-    ctx.restore() // robot
-  }
+    ctx.restore() // Restore robot transform
+  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
+
+  // Update currentJointsRef whenever joint values change
+  useEffect(() => {
+    currentJointsRef.current = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
+
+  // Auto-step functionality
+  useEffect(() => {
+    if (autoStep && ikReady) {
+      autoStepIntervalRef.current = setInterval(async () => {
+        const newJoints = await stepIKWithCurrentJoints(currentJointsRef.current)
+        
+        // Update both state and ref
+        setJoint1(newJoints[0])
+        setJoint2(newJoints[1])
+        setJoint3(newJoints[2])
+        setJoint4(newJoints[3])
+        setJoint5(newJoints[4])
+        setJoint6(newJoints[5])
+        setJoint7(newJoints[6])
+        currentJointsRef.current = newJoints
+      }, 100) // 10Hz = 100ms interval
+    } else {
+      if (autoStepIntervalRef.current) {
+        clearInterval(autoStepIntervalRef.current)
+        autoStepIntervalRef.current = null
+      }
+    }
+
+    return () => {
+      if (autoStepIntervalRef.current) {
+        clearInterval(autoStepIntervalRef.current)
+      }
+    }
+  }, [autoStep, ikReady, stepIKWithCurrentJoints])
+
+  // Cleanup event listeners on unmount
+  useEffect(() => {
+    return () => {
+      document.removeEventListener('mousemove', handleMouseMove)
+      document.removeEventListener('mouseup', handleMouseUp)
+    }
+  }, [])
 
   useEffect(() => {
     render()
-  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
+  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7, forceUpdate, render])
 
   return (
     <div className="main-layout">
@@ -591,6 +738,33 @@ export default function Home() {
           <h3>Inverse Kinematics</h3>
           <form className="controls-form">
             <div className="input-group">
+              <label>Auto Step</label>
+              <label className="toggle-container">
+                <input
+                  type="checkbox"
+                  checked={autoStep}
+                  onChange={(e) => setAutoStep(e.target.checked)}
+                  disabled={!ikReady}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+              <small style={{ color: '#666', fontSize: '0.8rem' }}>
+                {autoStep ? 'Running at 10Hz' : 'Manual control'}
+              </small>
+            </div>
+
+            <div className="input-group">
+              <button 
+                type="button"
+                className="step-button"
+                onClick={stepIK}
+                disabled={!ikReady || autoStep}
+              >
+                IK Step
+              </button>
+            </div>
+
+            <div className="input-group">
               <button 
                 type="button"
                 className="target-button"
@@ -601,17 +775,45 @@ export default function Home() {
             </div>
 
             <div className="input-group">
-              <button 
-                type="button"
-                className="step-button"
-                onClick={stepIK}
-                disabled={!ikReady}
-              >
-{ikReady ? 'IK Step' : 'IK Step (Loading...)'}
-              </button>
-              <small style={{ color: '#666', fontSize: '0.8rem', marginTop: '0.5rem' }}>
-                {ikReady ? 'Click to move robot toward target' : 'Loading IK solver...'}
-              </small>
+              <label>Target Position</label>
+              <div className="target-controls">
+                <div className="xy-input-container">
+                  <div 
+                    className="xy-input-area"
+                    onMouseDown={handleMouseDown}
+                    onTouchStart={handleTouchStart}
+                    onTouchMove={handleTouchMove}
+                    onTouchEnd={handleTouchEnd}
+                  >
+                    <div 
+                      className="target-indicator"
+                      style={{
+                        // Inverse transformation: robot X->UI vertical, robot Y->UI -horizontal
+                        left: `${((-targetFrameRef.current?.translation.y || 0) / WORKSPACE_BOUNDS + 1) * 50}%`,
+                        top: `${((targetFrameRef.current?.translation.x || 0) / WORKSPACE_BOUNDS + 1) * 50}%`
+                      }}
+                    ></div>
+                  </div>
+                  <small>X-Y Plane (±{WORKSPACE_BOUNDS}m)</small>
+                </div>
+                <div className="z-control">
+                  <input
+                    type="range"
+                    min="0"
+                    max={WORKSPACE_BOUNDS}
+                    step="0.01"
+                    value={WORKSPACE_BOUNDS - (targetFrameRef.current?.translation.z || 0)}
+                    onChange={(e) => {
+                      const currentX = targetFrameRef.current?.translation.x || 0
+                      const currentY = targetFrameRef.current?.translation.y || 0
+                      const zValue = WORKSPACE_BOUNDS - Number(e.target.value)
+                      setTargetPosition(currentX, currentY, zValue)
+                    }}
+                    style={{ writingMode: 'bt-lr', transform: 'rotate(90deg)' }}
+                  />
+                  <small>Z: {(targetFrameRef.current?.translation.z || 0).toFixed(2)}m</small>
+                </div>
+              </div>
             </div>
           </form>
         </div>
