@@ -392,12 +392,26 @@ export default function Home() {
       const newJoints = [...currentJoints]
       
       for (let i = 0; i < Math.min(deltaTheta.length, 7); i++) {
-        const currentAngle = (newJoints[i] - 50) * Math.PI / 50
-        const newAngle = currentAngle + deltaTheta[i]
-        newJoints[i] = (newAngle * 50 / Math.PI) + 50
+        let currentAngle, newAngle;
         
-        // Clamp to slider range [0, 100]
-        newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+        if (i === 0) {
+          // Joint1 (base): 0° to 360° range
+          currentAngle = newJoints[i] * 2 * Math.PI / 100
+          newAngle = currentAngle + deltaTheta[i]
+          newJoints[i] = (newAngle * 100) / (2 * Math.PI)
+          
+          // Wrap around for 360° rotation (allow continuous rotation)
+          while (newJoints[i] < 0) newJoints[i] += 100
+          while (newJoints[i] > 100) newJoints[i] -= 100
+        } else {
+          // Other joints: ±180° range
+          currentAngle = (newJoints[i] - 50) * Math.PI / 50
+          newAngle = currentAngle + deltaTheta[i]
+          newJoints[i] = (newAngle * 50 / Math.PI) + 50
+          
+          // Clamp to slider range [0, 100]
+          newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+        }
       }
       
       return newJoints
@@ -454,7 +468,7 @@ export default function Home() {
 
     // Update joint angles 
     const jointData = {
-      joint1: (joint1 - 50) * Math.PI / 50,
+      joint1: joint1 * 2 * Math.PI / 100, // 360° range: 0° to 360° (0 to 2π radians)
       joint2: (joint2 - 50) * Math.PI / 50,
       joint3: (joint3 - 50) * Math.PI / 50,
       joint4: (joint4 - 50) * Math.PI / 50,
@@ -671,7 +685,7 @@ export default function Home() {
                 value={joint1}
                 onChange={(e) => setJoint1(Number(e.target.value))}
               />
-              <span>{((joint1 - 50) * 180 / 50).toFixed(0)}°</span>
+              <span>{(joint1 * 360 / 100).toFixed(0)}°</span>
             </div>
             
             <div className="input-group">
