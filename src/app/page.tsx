@@ -374,6 +374,19 @@ export default function Home() {
     render()
   }
 
+  const resetJoints = () => {
+    // Reset to default angles:
+    // Joint 1: 220° → 61, Joint 2: -15° → 46, Joint 3: -40° → 39
+    // Joint 4: 0° → 50, Joint 5: -80° → 28, Joint 6: 0° → 50, Joint 7: -4° → 49
+    setJoint1(61)
+    setJoint2(46)
+    setJoint3(39)
+    setJoint4(50)
+    setJoint5(28)
+    setJoint6(50)
+    setJoint7(49)
+  }
+
   const stepIKWithCurrentJoints = useCallback(async (currentJoints: number[]) => {
     if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
       return currentJoints
@@ -385,7 +398,7 @@ export default function Home() {
         kinematicChainRef.current,
         targetFrameRef.current,
         0.1, // maxDeltaTheta
-        0.01 // damping
+        0.1 // damping
       )
       
       // Apply joint updates
@@ -632,7 +645,7 @@ export default function Home() {
         setJoint6(newJoints[5])
         setJoint7(newJoints[6])
         currentJointsRef.current = newJoints
-      }, 33) // 30Hz ≈ 33ms interval
+      }, 10)
     } else {
       if (autoStepIntervalRef.current) {
         clearInterval(autoStepIntervalRef.current)
@@ -758,6 +771,17 @@ export default function Home() {
                 onChange={(e) => setJoint7(Number(e.target.value))}
               />
               <span>{((joint7 - 50) * 180 / 50).toFixed(0)}°</span>
+            </div>
+            
+            <div className="input-group">
+              <button 
+                type="button"
+                className="step-button"
+                onClick={resetJoints}
+                style={{ fontSize: '0.9rem', padding: '0.5rem 1rem' }}
+              >
+                Reset Joints
+              </button>
             </div>
           </form>
         </div>
