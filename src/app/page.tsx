@@ -27,6 +27,8 @@ export default function Home() {
   const [isDragging, setIsDragging] = useState(false)
   const [, forceUpdate] = useState({})
   const currentJointsRef = useRef([50, 50, 50, 50, 50, 50, 50])
+  const rotationIntervalRef = useRef<NodeJS.Timeout | null>(null)
+  const [isRotating, setIsRotating] = useState<{ axis: 'roll' | 'pitch' | 'yaw', direction: number } | null>(null)
   
   // Initialize with default values to avoid hydration mismatch
   const [joint1, setJoint1] = useState(50)
@@ -44,6 +46,29 @@ export default function Home() {
       kinematicChainRef.current = new KinematicChain(toolEndFrame)
     }
   }
+
+  const resetTargetToDefault = useCallback(() => {
+    if (!targetFrameRef.current) return
+    
+    // Reset to origin with identity rotation
+    targetFrameRef.current.translation = { x: 0, y: 0, z: 0 }
+    targetFrameRef.current.rotationMatrix = [
+      [1, 0, 0],
+      [0, 1, 0], 
+      [0, 0, 1]
+    ]
+    
+    // Save to localStorage
+    if (isClient) {
+      const targetData = {
+        translation: targetFrameRef.current.translation,
+        rotationMatrix: targetFrameRef.current.rotationMatrix
+      }
+      localStorage.setItem('targetFrame', JSON.stringify(targetData))
+    }
+    
+    forceUpdate({})
+  }, [isClient, forceUpdate])
 
   // Load values from localStorage after hydration
   useEffect(() => {
@@ -91,15 +116,31 @@ export default function Home() {
       if (storedTarget && targetFrameRef.current) {
         try {
           const targetData = JSON.parse(storedTarget)
-          targetFrameRef.current.translation = targetData.translation
-          targetFrameRef.current.rotationMatrix = targetData.rotationMatrix
-          render() // Re-render to show loaded target
+          // Validate the data structure
+          if (targetData && 
+              targetData.translation && 
+              typeof targetData.translation.x === 'number' &&
+              typeof targetData.translation.y === 'number' &&
+              typeof targetData.translation.z === 'number' &&
+              targetData.rotationMatrix &&
+              Array.isArray(targetData.rotationMatrix) &&
+              targetData.rotationMatrix.length === 3 &&
+              targetData.rotationMatrix.every(row => Array.isArray(row) && row.length === 3)) {
+            targetFrameRef.current.translation = targetData.translation
+            targetFrameRef.current.rotationMatrix = targetData.rotationMatrix
+            forceUpdate({}) // Re-render to show loaded target
+          } else {
+            console.log('Invalid stored target frame data, resetting to default')
+            resetTargetToDefault()
+          }
         } catch (e) {
           console.log('Failed to parse stored target frame:', e)
+          console.log('Resetting target to default')
+          resetTargetToDefault()
         }
       }
     }, 100)
-  }, [])
+  }, [resetTargetToDefault, forceUpdate])
 
   // Save to localStorage whenever values change (only on client)
   useEffect(() => { if (isClient) localStorage.setItem('joint1', joint1.toString()) }, [joint1, isClient])
@@ -282,6 +323,63 @@ export default function Home() {
     forceUpdate({})
   }, [isClient, forceUpdate])
 
+  const adjustTargetRotation = useCallback((axis: 'roll' | 'pitch' | 'yaw', degrees: number) => {
+    if (!targetFrameRef.current) return
+    
+    const radians = degrees * Math.PI / 180
+    
+    // Create rotation frame - updated mapping: yaw=x, pitch=y, roll=z
+    let rotationFrame: Frame
+    if (axis === 'yaw') {
+      rotationFrame = targetFrameRef.current.rotate_about_x(radians)
+    } else if (axis === 'pitch') {
+      rotationFrame = targetFrameRef.current.rotate_about_y(radians)
+    } else { // roll
+      rotationFrame = targetFrameRef.current.rotate_about_z(radians)
+    }
+    
+    // Get the world transform of the rotated frame
+    const worldTransform = rotationFrame.getTransformTo(null)
+    
+    // Update the target frame with the new world transform
+    targetFrameRef.current.translation = worldTransform.translation
+    targetFrameRef.current.rotationMatrix = worldTransform.rotationMatrix
+    
+    // Save target frame to localStorage
+    if (isClient) {
+      const targetData = {
+        translation: targetFrameRef.current.translation,
+        rotationMatrix: targetFrameRef.current.rotationMatrix
+      }
+      localStorage.setItem('targetFrame', JSON.stringify(targetData))
+    }
+    
+    // Force re-render
+    forceUpdate({})
+  }, [isClient, forceUpdate])
+
+  const startContinuousRotation = useCallback((axis: 'roll' | 'pitch' | 'yaw', direction: number) => {
+    // Stop any existing rotation
+    if (rotationIntervalRef.current) {
+      clearInterval(rotationIntervalRef.current)
+    }
+    
+    setIsRotating({ axis, direction })
+    
+    // Start continuous rotation at 10 degrees/second (100ms intervals for 1 degree steps)
+    rotationIntervalRef.current = setInterval(() => {
+      adjustTargetRotation(axis, direction * 1) // 1 degree per 100ms = 10 degrees/second
+    }, 100)
+  }, [adjustTargetRotation])
+
+  const stopContinuousRotation = useCallback(() => {
+    if (rotationIntervalRef.current) {
+      clearInterval(rotationIntervalRef.current)
+      rotationIntervalRef.current = null
+    }
+    setIsRotating(null)
+  }, [])
+
   const handleXYInput = (e: React.MouseEvent | React.TouchEvent) => {
     e.preventDefault()
     const rect = e.currentTarget.getBoundingClientRect()
@@ -346,35 +444,39 @@ export default function Home() {
     setIsDragging(false)
   }
 
-  const setTargetToToolTip = () => {
-    if (!rendererRef.current || !targetFrameRef.current) return
+  const setTargetToToolTip = useCallback(() => {
+    if (!rendererRef.current || !targetFrameRef.current || !robotFramesRef.current[6]) return
     
-    // Get the tool tip frame (joint7Frame with tool offset)
-    const toolTipFrame = robotFramesRef.current[6] // joint7Frame
-    const toolEndFrame = toolTipFrame.static_translate(0, 0, 0.15) // Tool length offset
-    
-    // Get transform from tool tip to world
-    const toolTipTransform = toolEndFrame.getTransformTo(null)
-    
-    // Create new target frame from this transform
-    const newTargetFrame = Frame.fromTransform(toolTipTransform)
-    targetFrameRef.current.translation = newTargetFrame.translation
-    targetFrameRef.current.rotationMatrix = newTargetFrame.rotationMatrix
-    
-    // Save target frame to localStorage
-    if (isClient) {
-      const targetData = {
-        translation: targetFrameRef.current.translation,
-        rotationMatrix: targetFrameRef.current.rotationMatrix
+    try {
+      // Get the tool tip frame (joint7Frame with tool offset)
+      const toolTipFrame = robotFramesRef.current[6] // joint7Frame
+      const toolEndFrame = toolTipFrame.static_translate(0, 0, 0.15) // Tool length offset
+      
+      // Get transform from tool tip to world
+      const toolTipTransform = toolEndFrame.getTransformTo(null)
+      
+      // Create new target frame from this transform
+      const newTargetFrame = Frame.fromTransform(toolTipTransform)
+      targetFrameRef.current.translation = newTargetFrame.translation
+      targetFrameRef.current.rotationMatrix = newTargetFrame.rotationMatrix
+      
+      // Save target frame to localStorage
+      if (isClient) {
+        const targetData = {
+          translation: targetFrameRef.current.translation,
+          rotationMatrix: targetFrameRef.current.rotationMatrix
+        }
+        localStorage.setItem('targetFrame', JSON.stringify(targetData))
       }
-      localStorage.setItem('targetFrame', JSON.stringify(targetData))
+      
+      // Force re-render
+      forceUpdate({})
+    } catch (error) {
+      console.error('Error setting target to tool tip:', error)
     }
-    
-    // Force re-render
-    render()
-  }
+  }, [isClient, forceUpdate])
 
-  const resetJoints = () => {
+  const resetJoints = useCallback(() => {
     // Reset to default angles:
     // Joint 1: 220° → 61, Joint 2: -15° → 46, Joint 3: -40° → 39
     // Joint 4: 0° → 50, Joint 5: -80° → 28, Joint 6: 0° → 50, Joint 7: -4° → 49
@@ -385,7 +487,9 @@ export default function Home() {
     setJoint5(28)
     setJoint6(50)
     setJoint7(49)
-  }
+    // Force re-render to update the robot visualization
+    forceUpdate({})
+  }, [forceUpdate])
 
   const stepIKWithCurrentJoints = useCallback(async (currentJoints: number[]) => {
     if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
@@ -398,7 +502,7 @@ export default function Home() {
         kinematicChainRef.current,
         targetFrameRef.current,
         0.1, // maxDeltaTheta
-        0.1 // damping
+        0.2 // damping
       )
       
       // Apply joint updates
@@ -660,11 +764,14 @@ export default function Home() {
     }
   }, [autoStep, ikReady, stepIKWithCurrentJoints])
 
-  // Cleanup event listeners on unmount
+  // Cleanup event listeners and intervals on unmount
   useEffect(() => {
     return () => {
       document.removeEventListener('mousemove', handleMouseMove)
       document.removeEventListener('mouseup', handleMouseUp)
+      if (rotationIntervalRef.current) {
+        clearInterval(rotationIntervalRef.current)
+      }
     }
   }, [])
 
@@ -864,6 +971,99 @@ export default function Home() {
                     style={{ writingMode: 'bt-lr', transform: 'rotate(90deg)' }}
                   />
                   <small>Z: {(targetFrameRef.current?.translation.z || 0).toFixed(2)}m</small>
+                </div>
+              </div>
+            </div>
+
+            <div className="input-group">
+              <label>Tool Frame Orientation</label>
+              <div className="rotation-controls">
+                <div className="rotation-axis">
+                  <label>Roll</label>
+                  <div className="rotation-buttons">
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('roll', -5)}
+                      onMouseDown={() => startContinuousRotation('roll', -10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('roll', -10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      -5°
+                    </button>
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('roll', 5)}
+                      onMouseDown={() => startContinuousRotation('roll', 10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('roll', 10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      +5°
+                    </button>
+                  </div>
+                </div>
+                <div className="rotation-axis">
+                  <label>Pitch</label>
+                  <div className="rotation-buttons">
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('pitch', -5)}
+                      onMouseDown={() => startContinuousRotation('pitch', -10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('pitch', -10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      -5°
+                    </button>
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('pitch', 5)}
+                      onMouseDown={() => startContinuousRotation('pitch', 10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('pitch', 10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      +5°
+                    </button>
+                  </div>
+                </div>
+                <div className="rotation-axis">
+                  <label>Yaw</label>
+                  <div className="rotation-buttons">
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('yaw', -5)}
+                      onMouseDown={() => startContinuousRotation('yaw', -10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('yaw', -10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      -5°
+                    </button>
+                    <button 
+                      type="button"
+                      className="rotation-btn"
+                      onClick={() => adjustTargetRotation('yaw', 5)}
+                      onMouseDown={() => startContinuousRotation('yaw', 10)}
+                      onMouseUp={stopContinuousRotation}
+                      onMouseLeave={stopContinuousRotation}
+                      onTouchStart={() => startContinuousRotation('yaw', 10)}
+                      onTouchEnd={stopContinuousRotation}
+                    >
+                      +5°
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
