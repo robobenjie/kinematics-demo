@@ -16,6 +16,8 @@ let KinematicChain: any = null
 let KinematicsSolver: any = null
 let Goal: any = null
 let PointGoal: any = null
+let onSphereGoal: any = null
+let inSphereGoal: any = null
 let anyOrientationGoal: any = null
 
 export default function Home() {
@@ -102,9 +104,11 @@ export default function Home() {
         KinematicsSolver = ikModule.KinematicsSolver
         Goal = goalsModule.Goal
         PointGoal = goalsModule.PointGoal
+        onSphereGoal = goalsModule.onSphereGoal
+        inSphereGoal = goalsModule.inSphereGoal
         anyOrientationGoal = goalsModule.anyOrientationGoal
         
-        if (KinematicsSolver && KinematicChain && Goal && PointGoal && anyOrientationGoal) {
+        if (KinematicsSolver && KinematicChain && Goal && PointGoal && anyOrientationGoal && onSphereGoal) {
           await KinematicsSolver.initialize()
           setIkReady(true)
           
@@ -500,14 +504,14 @@ export default function Home() {
   }, [forceUpdate])
 
   const stepIKWithCurrentJoints = useCallback(async (currentJoints: number[]) => {
-    if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver || !Goal || !PointGoal || !anyOrientationGoal) {
+    if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver || !Goal || !PointGoal || !anyOrientationGoal || !onSphereGoal) {
       return currentJoints
     }
     
     try {
       // Create goal object with positionGoal and AnyOrientation goal
-      const positionGoal = new PointGoal(targetFrameRef.current)
-      const orientationGoal = new ExactOrientationGoal(targetFrameRef.current) 
+      const positionGoal = new inSphereGoal(targetFrameRef.current, 0.15)
+      const orientationGoal = new anyOrientationGoal(targetFrameRef.current) 
       const goal = new Goal(positionGoal, orientationGoal)
       
       //console.log("currentJoints: ", kinematicChainRef.current.getJointAngles())
