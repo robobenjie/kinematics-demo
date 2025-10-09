@@ -9,10 +9,14 @@ const WORKSPACE_BOUNDS = 1.0 // ±1m workspace
 
 import { useState, useRef, useEffect, useCallback } from 'react'
 import { Frame, KinematicRenderer } from 'kinematics-ts'
+import { ExactOrientationGoal } from 'kinematics-ts/dist/goals'
 
 // Dynamically import IK modules only on client side
 let KinematicChain: any = null
 let KinematicsSolver: any = null
+let Goal: any = null
+let PointGoal: any = null
+let anyOrientationGoal: any = null
 
 export default function Home() {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -29,6 +33,7 @@ export default function Home() {
   const currentJointsRef = useRef([50, 50, 50, 50, 50, 50, 50])
   const rotationIntervalRef = useRef<NodeJS.Timeout | null>(null)
   const [isRotating, setIsRotating] = useState<{ axis: 'roll' | 'pitch' | 'yaw', direction: number } | null>(null)
+  const [wrapAroundJoints, setWrapAroundJoints] = useState(true)
   
   // Initialize with default values to avoid hydration mismatch
   const [joint1, setJoint1] = useState(50)
@@ -92,10 +97,14 @@ export default function Home() {
       try {
         const frameModule = await import('kinematics-ts/dist/frame')
         const ikModule = await import('kinematics-ts/dist/ik')
+        const goalsModule = await import('kinematics-ts/dist/goals')
         KinematicChain = frameModule.KinematicChain
         KinematicsSolver = ikModule.KinematicsSolver
+        Goal = goalsModule.Goal
+        PointGoal = goalsModule.PointGoal
+        anyOrientationGoal = goalsModule.anyOrientationGoal
         
-        if (KinematicsSolver && KinematicChain) {
+        if (KinematicsSolver && KinematicChain && Goal && PointGoal && anyOrientationGoal) {
           await KinematicsSolver.initialize()
           setIkReady(true)
           
@@ -305,7 +314,6 @@ export default function Home() {
   }, [])
 
   const setTargetPosition = useCallback((x: number, y: number, z: number) => {
-    console.log("setTargetPosition: ", x, y, z);
     if (!targetFrameRef.current) return
     
     targetFrameRef.current.translation = { x, y, z }
@@ -492,17 +500,24 @@ export default function Home() {
   }, [forceUpdate])
 
   const stepIKWithCurrentJoints = useCallback(async (currentJoints: number[]) => {
-    if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver) {
+    if (!ikReady || !kinematicChainRef.current || !targetFrameRef.current || !KinematicsSolver || !Goal || !PointGoal || !anyOrientationGoal) {
       return currentJoints
     }
     
     try {
+      // Create goal object with positionGoal and AnyOrientation goal
+      const positionGoal = new PointGoal(targetFrameRef.current)
+      const orientationGoal = new ExactOrientationGoal(targetFrameRef.current) 
+      const goal = new Goal(positionGoal, orientationGoal)
+      
+      //console.log("currentJoints: ", kinematicChainRef.current.getJointAngles())
       // Calculate IK step
       const deltaTheta = KinematicsSolver.step(
         kinematicChainRef.current,
-        targetFrameRef.current,
-        0.1, // maxDeltaTheta
-        0.2 // damping
+        goal,
+        0.04, // maxDeltaTheta
+        0.05, // damping
+        [3.8327430373795477, -0.25132741228718347, -0.6911503837897545, 0.02008329210847965, -1.382300767579509, 0.008639518466239296, -0.06283185307179587] // target posture
       )
       
       // Apply joint updates
@@ -517,17 +532,28 @@ export default function Home() {
           newAngle = currentAngle + deltaTheta[i]
           newJoints[i] = (newAngle * 100) / (2 * Math.PI)
           
-          // Wrap around for 360° rotation (allow continuous rotation)
-          while (newJoints[i] < 0) newJoints[i] += 100
-          while (newJoints[i] > 100) newJoints[i] -= 100
+          if (wrapAroundJoints) {
+            // Wrap around for 360° rotation (allow continuous rotation)
+            while (newJoints[i] < 0) newJoints[i] += 100
+            while (newJoints[i] > 100) newJoints[i] -= 100
+          } else {
+            // Clamp to slider range [0, 100]
+            newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+          }
         } else {
           // Other joints: ±180° range
           currentAngle = (newJoints[i] - 50) * Math.PI / 50
           newAngle = currentAngle + deltaTheta[i]
           newJoints[i] = (newAngle * 50 / Math.PI) + 50
           
-          // Clamp to slider range [0, 100]
-          newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+          if (wrapAroundJoints) {
+            // Wrap around for ±180° range (slider range [0, 100])
+            while (newJoints[i] < 0) newJoints[i] += 100
+            while (newJoints[i] > 100) newJoints[i] -= 100
+          } else {
+            // Clamp to slider range [0, 100]
+            newJoints[i] = Math.max(0, Math.min(100, newJoints[i]))
+          }
         }
       }
       
@@ -536,7 +562,7 @@ export default function Home() {
       console.error('Error during IK step:', error)
       return currentJoints
     }
-  }, [ikReady, KinematicsSolver])
+  }, [ikReady, KinematicsSolver, wrapAroundJoints])
 
   const stepIK = async () => {
     const currentJoints = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
@@ -880,6 +906,21 @@ export default function Home() {
               <span>{((joint7 - 50) * 180 / 50).toFixed(0)}°</span>
             </div>
             
+            <div className="input-group">
+              <label>Joint Limits</label>
+              <label className="toggle-container">
+                <input
+                  type="checkbox"
+                  checked={wrapAroundJoints}
+                  onChange={(e) => setWrapAroundJoints(e.target.checked)}
+                />
+                <span className="toggle-slider"></span>
+              </label>
+              <small style={{ color: '#666', fontSize: '0.8rem' }}>
+                {wrapAroundJoints ? 'Wrap around' : 'Clip at limits'}
+              </small>
+            </div>
+
             <div className="input-group">
               <button 
                 type="button"
