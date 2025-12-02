@@ -46,6 +46,9 @@ export default function Home() {
   const [joint6, setJoint6] = useState(50)
   const [joint7, setJoint7] = useState(50)
 
+  // Refs to track current joint values for rendering
+  const jointValuesRef = useRef({ joint1: 50, joint2: 50, joint3: 50, joint4: 50, joint5: 50, joint6: 50, joint7: 50 })
+
   // Function to set up kinematic chain when both IK and robot frames are ready
   const setupKinematicChain = () => {
     if (KinematicChain && robotFramesRef.current && robotFramesRef.current.length === 7 && !kinematicChainRef.current) {
@@ -591,15 +594,15 @@ export default function Home() {
 
     // Handle device pixel ratio for crisp rendering
     const dpr = window.devicePixelRatio || 1;
-    
+
     // Set canvas buffer size (scaled by DPR)
     canvas.width = 400 * dpr;
     canvas.height = 400 * dpr;
-    
+
     // Set CSS size (visual size unchanged)
     canvas.style.width = '400px';
     canvas.style.height = '400px';
-    
+
     // Apply DPR scaling first (this only affects resolution, not coordinates)
     ctx.scale(dpr, dpr);
 
@@ -613,7 +616,10 @@ export default function Home() {
     ctx.translate(200, 300) // Center X, 3/4 down Y (same logical position)
     ctx.scale(20, 20) // Scale up the robot for visibility (same scale)
 
-    // Update joint angles 
+    // Get current joint values from ref
+    const { joint1, joint2, joint3, joint4, joint5, joint6, joint7 } = jointValuesRef.current
+
+    // Update joint angles
     const jointData = {
       joint1: joint1 * 2 * Math.PI / 100, // 360° range: 0° to 360° (0 to 2π radians)
       joint2: (joint2 - 50) * Math.PI / 50,
@@ -757,11 +763,12 @@ export default function Home() {
     targetRenderer.calculate()
     targetRenderer.draw(ctx)
     ctx.restore() // target transform
-  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
+  }, [])
 
-  // Update currentJointsRef whenever joint values change
+  // Update refs whenever joint values change
   useEffect(() => {
     currentJointsRef.current = [joint1, joint2, joint3, joint4, joint5, joint6, joint7]
+    jointValuesRef.current = { joint1, joint2, joint3, joint4, joint5, joint6, joint7 }
   }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7])
 
   // Auto-step functionality
@@ -805,9 +812,16 @@ export default function Home() {
     }
   }, [])
 
+  // Render at 60Hz consistently
   useEffect(() => {
-    render()
-  }, [joint1, joint2, joint3, joint4, joint5, joint6, joint7, forceUpdate, render])
+    const intervalId = setInterval(() => {
+      render()
+    }, 1000 / 60)
+
+    return () => {
+      clearInterval(intervalId)
+    }
+  }, [render])
 
   return (
     <div className="main-layout">
